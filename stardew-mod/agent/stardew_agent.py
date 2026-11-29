@@ -3670,6 +3670,11 @@ def execute(plan, state=None, dry=False):
             loc = summarize(read_state()).get("location")
             log(f"  {i}/{len(actions)} goto_shop → {loc}")
         elif at == "goto":
+            # 在矿洞里 / 目标要走多段时：交给 travel_to（会先出矿，再逐图走）
+            _loc0 = str(summarize(read_state()).get("location") or "")
+            if _loc0.startswith("UndergroundMine") or _loc0 == "SkullCave":
+                if travel_to(act.get("location"), hop_timeout=120, log_fn=log):
+                    continue
             send_order(act)
             want = act.get("location")
             t0 = time.time()
@@ -3928,9 +3933,9 @@ def main():
                     pass
                 import random as _rnd
                 _MAIN_JOBS = [
-                    ("stardew_skull_session.py", ["--minutes", "12"], "沙漠矿洞", 4),
+                    ("stardew_mine_session.py", ["--minutes", "12"], "矿洞刷矿", 4),
                     ("stardew_fishsession.py", ["--minutes", "12"], "钓鱼", 4),
-                    ("stardew_skull_session.py", ["--minutes", "14"], "沙漠矿洞(长途)", 2),
+                    ("stardew_mine_session.py", ["--minutes", "14"], "矿洞刷矿(长途)", 2),
                 ]
                 _SIDE_JOBS = [
                     ("stardew_extra.py", ["--activity", "forage", "--minutes", "8"], "采集野果", 1),
