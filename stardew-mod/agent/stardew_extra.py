@@ -61,10 +61,21 @@ def trees(s):
     return [t for t in (s.get("tiles") or []) if str(t.get("obj") or "") == "树"]
 
 
+def _late():
+    """20:30 之后不再干活，留时间回家睡觉。"""
+    try:
+        return MS.game_minutes(state()) >= 2030
+    except Exception:
+        return False
+
+
 def act_forage(minutes=8):
     end = time.time() + minutes * 60
     got = 0
     while time.time() < end:
+        if _late():
+            log("  20:30 了，收工回家")
+            break
         s = state()
         cands = foragables(s)
         px, py = pos(s)
@@ -89,6 +100,9 @@ def act_chop(minutes=8):
     end = time.time() + minutes * 60
     n = 0
     while time.time() < end:
+        if _late():
+            log("  20:30 了，收工回家")
+            break
         s = state()
         ts = trees(s)
         if not ts:
@@ -150,6 +164,9 @@ def act_deep_mine(level=20, minutes=8):
             break
     end = time.time() + minutes * 60
     while time.time() < end:
+        if _late():
+            log("  20:30 了，收工回家")
+            break
         s = state()
         if MS.game_minutes(s) >= 2130:
             log("  到 21:30 了，收工")

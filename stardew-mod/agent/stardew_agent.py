@@ -3918,7 +3918,7 @@ def main():
                 _slot = "am"
             elif 1400 <= _tm < 1800:
                 _slot = "mid"
-            elif 1800 <= _tm < 2100:
+            elif 1800 <= _tm < 1930:
                 _slot = "pm"
             _slot_key = f"{state.get('day')}-{_slot}" if _slot else ""
             if _slot and _watch.get("burst_slot") != _slot_key and (not _has_ready or _harvested_today):
