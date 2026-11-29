@@ -115,7 +115,7 @@ def main():
     floors = 0
     while time.time() < end:
         s = state()
-        if MS.game_minutes(s) >= 2200:
+        if MS.game_minutes(s) >= 2030:
             log("  到 22:00 收工")
             break
         if not in_skull(s.get("location")):

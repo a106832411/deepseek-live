@@ -137,7 +137,7 @@ def main():
     floors = 0
     while time.time() < end:
         s = state()
-        if game_minutes(s) >= 2130:
+        if game_minutes(s) >= 2030:
             log("  到了 21:30，收工回农场")
             A.send_order({"actionType": "warp_to", "location": "Farm"})
             time.sleep(2)

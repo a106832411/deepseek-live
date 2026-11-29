@@ -103,7 +103,8 @@ namespace WhalePlayer
         private int buyDelayTicks = 0;
         private int buySpent = 0;
         private int canMoveStuckTicks = 0;
-        private DateTime lastStateErrAt = DateTime.MinValue;   // 钓鱼把 canMove 锁死的看门狗
+        private DateTime lastStateErrAt = DateTime.MinValue;
+        private int lateLockTicks = 0;   // 钓鱼把 canMove 锁死的看门狗
 
         public override void Entry(IModHelper helper)
         {
@@ -593,6 +594,25 @@ namespace WhalePlayer
             if (e.IsMultipleOf(3)) this.TickCatchVerify();
             if (e.IsMultipleOf(6)) this.TickPurchase();      // 看得见的购买：分批扣钱入包
             if (e.IsMultipleOf(6)) this.ProcessOrders();     // ~0.1s，动作更跟手
+            // 凌晨 2:00 canMove 卡死：没有事件/菜单却动不了 → 强制解锁，让游戏自己过天
+            try
+            {
+                if (Game1.timeOfDay >= 2600 && !Game1.player.canMove
+                    && Game1.activeClickableMenu == null && Game1.CurrentEvent == null && !Game1.player.isInBed.Value)
+                {
+                    this.lateLockTicks++;
+                    if (this.lateLockTicks > 120)
+                    {
+                        this.lateLockTicks = 0;
+                        Game1.player.canMove = true;
+                        Game1.player.UsingTool = false;
+                        try { Game1.player.completelyStopAnimatingOrDoingAction(); } catch { }
+                        this.Monitor.Log("凌晨 2:00 canMove 卡死 → 强制解锁", LogLevel.Warn);
+                    }
+                }
+                else this.lateLockTicks = 0;
+            }
+            catch { }
             // 走路动画采样：每 6 tick 打一行，看帧号是否随位置变化
             if (this.animSample > 0 && e.IsMultipleOf(6))
             {
@@ -679,6 +699,61 @@ namespace WhalePlayer
                 case "fish": this.Fish(); break;
                 case "goto_shop": this.StartTravel("SeedShop"); break;
                 case "goto": this.StartTravel((string)jo["location"] ?? ""); break;
+                case "enter_warp":
+                    try
+                    {
+                        int wx = (int?)jo["x"] ?? -1, wy = (int?)jo["y"] ?? -1;
+                        var pl = Game1.player;
+                        var wl = pl.currentLocation;
+                        int dist = Math.Abs(pl.TilePoint.X - wx) + Math.Abs(pl.TilePoint.Y - wy);
+                        if (dist > 1)
+                        {
+                            // 传送格本身不可走：找它旁边一格可走的，先走过去
+                            int[][] cand = new int[][] {
+                                new[]{ 0,-1}, new[]{0,1}, new[]{-1,0}, new[]{1,0},
+                                new[]{1,1}, new[]{-1,1}, new[]{1,-1}, new[]{-1,-1}
+                            };
+                            foreach (var d in cand)
+                            {
+                                int cx = wx + d[0], cy = wy + d[1];
+                                if (cx < 0 || cy < 0 || cx >= wl.Map.Layers[0].LayerWidth || cy >= wl.Map.Layers[0].LayerHeight) continue;
+                                if (!wl.isTilePassable(new xTile.Dimensions.Location(cx, cy), Game1.viewport)) continue;
+                                this.Monitor.Log($"enter_warp: 先走到旁边 ({cx},{cy})", LogLevel.Info);
+                                this.WalkTo(new JObject { ["x"] = cx, ["y"] = cy });
+                                return;
+                            }
+                            this.Monitor.Log($"enter_warp: ({wx},{wy}) 周围没有可走的格子", LogLevel.Warn);
+                            return;
+                        }
+                        // 已经站在门口：按这个传送点的目标过图（等于正常走门）
+                        var w = wl.warps.FirstOrDefault(z => z.X == wx && z.Y == wy);
+                        if (w == null) { this.Monitor.Log($"enter_warp: ({wx},{wy}) 不是传送点", LogLevel.Warn); return; }
+                        Game1.warpFarmer(w.TargetName, w.TargetX, w.TargetY, false);
+                        this.Monitor.Log($"enter_warp: 从 ({wx},{wy}) 过图 → {w.TargetName}({w.TargetX},{w.TargetY})", LogLevel.Info);
+                    }
+                    catch (Exception ex) { this.Monitor.Log($"enter_warp 失败：{ex.Message}", LogLevel.Warn); }
+                    break;
+                case "touch_now":
+                    try
+                    {
+                        var tloc = Game1.player.currentLocation;
+                        var vt = Game1.player.TilePoint;
+                        string touch = null;
+                        foreach (var layerName in new[] { "Buildings", "Back", "Front" })
+                        {
+                            var lyr = tloc.Map.GetLayer(layerName);
+                            var tl = lyr?.Tiles[vt.X, vt.Y];
+                            if (tl != null && tl.Properties.TryGetValue("TouchAction", out var ta) && !string.IsNullOrEmpty(ta)) { touch = ta; break; }
+                        }
+                        if (touch == null) { this.Monitor.Log($"touch_now: ({vt.X},{vt.Y}) 没有 TouchAction", LogLevel.Warn); }
+                        else
+                        {
+                            tloc.performAction(touch.Split(' '), Game1.player, new xTile.Dimensions.Location(vt.X, vt.Y));
+                            this.Monitor.Log($"touch_now: 执行 TouchAction '{touch}' @ ({vt.X},{vt.Y})", LogLevel.Info);
+                        }
+                    }
+                    catch (Exception ex) { this.Monitor.Log($"touch_now 失败：{ex.Message}", LogLevel.Warn); }
+                    break;
                 case "warp_to": this.WarpDirect((string)jo["location"] ?? "", (bool?)jo["force"] == true); break;
                 case "shop_buy": this.ShopBuy(jo); break;
                 case "ship": this.Ship(); break;

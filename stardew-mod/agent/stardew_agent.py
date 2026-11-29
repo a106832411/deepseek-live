@@ -3044,6 +3044,13 @@ def route_path(src, dst):
     return None
 
 
+# 一些「门口」是传送格（本身不可走），必须走到旁边再触发过图
+# 沙漠矿洞回不来就是这里：(18,26) 是 Desert→BusStop 的传送格，walk_to 会拒绝
+_WARP_DOORS = {
+    ("BusStop", "Desert"): (22, 8),
+    ("Desert", "BusStop"): (18, 26),
+}
+
 def travel_to(dst, hop_timeout=200, log_fn=None):
     """按固定路线逐跳走到目标地图。"""
     def _log(m):
@@ -3068,6 +3075,25 @@ def travel_to(dst, hop_timeout=200, log_fn=None):
     # 2026-11-27：用户要求一律走路，不再因为太晚就传送（时间晚了也走回去）
     if _mins(st.get("time")) >= _mins("23:00"):
         _log("  现在 %s，太晚，但仍按规则走路回 %s（不传送）" % (st.get("time"), dst))
+    # 沙漠是个特殊节点：进出都靠传送门（(18,26) 回巴士站 / (22,8) 去沙漠）
+    if cur == "Desert" and dst != "Desert":
+        _log("  Desert → 先过传送门回巴士站")
+        for _i in range(6):
+            send_order({"actionType": "enter_warp", "x": 18, "y": 26})
+            time.sleep(3.5)
+            if str(summarize(read_state()).get("location") or "") == "BusStop":
+                break
+        st = summarize(read_state())
+        cur = str(st.get("location") or "")
+        if cur == dst:
+            return True
+    if cur == "BusStop" and dst == "Desert":
+        _log("  BusStop → 走传送门去沙漠")
+        for _i in range(6):
+            send_order({"actionType": "enter_warp", "x": 22, "y": 8})
+            time.sleep(3.5)
+            if str(summarize(read_state()).get("location") or "") == "Desert":
+                return True
     path = route_path(cur, dst)
     hops = (len(path) - 1) if path else 99
     # 2026-11-23：加传送模式。走路一段要 40~55 秒，FarmHouse→Beach 四段要 3 分半；
@@ -3099,6 +3125,20 @@ def travel_to(dst, hop_timeout=200, log_fn=None):
     for hop in path[1:]:
         send_order({"actionType": "close_menu"})
         time.sleep(0.6)
+        _cur = str(summarize(read_state()).get("location") or "")
+        _door = _WARP_DOORS.get((_cur, hop))
+        if _door:
+            _log("    %s→%s 走传送门 %s" % (_cur, hop, (_door,)))
+            ok = False
+            for _i in range(6):
+                send_order({"actionType": "enter_warp", "x": _door[0], "y": _door[1]})
+                time.sleep(3.5)
+                if str(summarize(read_state()).get("location") or "") == hop:
+                    ok = True
+                    break
+            _log("    → %s %s（传送门）" % (hop, "OK" if ok else "失败"))
+            if ok:
+                continue
         send_order({"actionType": "goto", "location": hop})
         t0 = time.time()
         ok = False
@@ -3109,6 +3149,15 @@ def travel_to(dst, hop_timeout=200, log_fn=None):
                 ok = True
                 break
         _log("    → %s %s" % (hop, "OK" if ok else "失败"))
+        if not ok and str(summarize(read_state()).get("location") or "") == "Desert" and hop == "BusStop":
+            # 沙漠→巴士站：寻路经常报不可达，用固定路点手动走过去
+            _log("    Desert 出口寻路失败，改走固定路点")
+            for wx, wy in ((10, 18), (13, 21), (16, 24), (18, 26)):
+                send_order({"actionType": "walk_to", "x": wx, "y": wy})
+                time.sleep(2.5)
+            if str(summarize(read_state()).get("location") or "") == "BusStop":
+                ok = True
+            _log("    → 路点直行 %s" % ("OK" if ok else "仍失败"))
         if not ok:
             # 卡在走不到的角落（比如山崖边）：先修复位置，再走一次
             try:
