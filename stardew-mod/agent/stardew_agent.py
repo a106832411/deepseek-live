@@ -3775,6 +3775,21 @@ def ensure_seeds(state, crop, count):
 
     if any(_is_seed(x) for x in inv):
         return True
+
+    # 背包里已经有别的种子（比如上次买不到甜菜、改买的南瓜）→ 直接种它，别再重复买
+    for _item in inv:
+        _nm = str(_item)
+        if not ("Seed" in _nm or "Starter" in _nm):
+            continue
+        for _seed, _crop in _SEED_FALLBACK:
+            if _seed.split(" ")[0].lower() in _nm.lower():
+                try:
+                    _day_plan["crop"] = _crop
+                    _day_plan["seed"] = _seed
+                except Exception:
+                    pass
+                log(f"  背包已有 {_nm} → 今天改种 {_crop}，不再买种子")
+                return True
     # 商店 9:00-18:00 营业：关门的时段别白跑（凌晨/深夜去店里只会『买不到』空转）
     try:
         _rt = state.get("time")
