@@ -2636,6 +2636,24 @@ def _rule_plan(state, goal=None):
             for _, x, y in cand[:4]:
                 acts.append({"type": "use_tool", "tool": "hoe", "x": x, "y": y})
         if not acts:
+            # 没事干：清理也受 15 天限制（用户要求别天天清农场）
+            _absd2 = _abs_day(state)
+            _lc2 = _watch.get("clear_day")
+            _may_clear = (_lc2 is None) or (_absd2 - int(_lc2) >= CLEAR_INTERVAL_DAYS)
+            if not _may_clear:
+                log(f"  没活干，但没到清理日（上次第 {_lc2} 天，间隔 {CLEAR_INTERVAL_DAYS} 天）→ 原地待命")
+                acts.append({"type": "goto", "location": "Farm"})
+                seen_a = set()
+                dedup = []
+                for a in acts:
+                    k = (a.get("type"), a.get("x"), a.get("y"), a.get("tool"))
+                    if k in seen_a:
+                        continue
+                    seen_a.add(k)
+                    dedup.append(a)
+                return {"goal": "农场待命（未到清理日）", "actions": dedup}
+            _watch["clear_day"] = _absd2
+            log(f"  农场清理（每 {CLEAR_INTERVAL_DAYS} 天一次）：开始清杂物")
             # 没事干：用镰刀清一片草（看着像在干活）
             pt = state.get("tile") or {}
             px, py = int(pt.get("x", 0)), int(pt.get("y", 0))
