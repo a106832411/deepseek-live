@@ -2353,6 +2353,14 @@ def _gday(season_key, name):
 
 
 def ensure_day_plan(state):
+    # 冬季不能种地：直接返回空作物计划，别让 LLM 挑种子
+    if str(state.get("season") or "").strip() in ("冬", "winter"):
+        global _day_plan
+        if not _day_plan:
+            _day_plan = {"goal": "冬天不种地，挖矿+钓鱼", "crop": "", "seeds": 0,
+                         "tasks": ["挖矿", "钓鱼", "采集/制作（随机）"]}
+            log("  冬季：不种地，主力去挖矿/钓鱼")
+        return _day_plan
     day, season = state.get("day"), state.get("season")
     if _day_plan["day"] == day and _day_plan["season"] == season:
         return _day_plan
@@ -2515,6 +2523,10 @@ def _rule_plan(state, goal=None):
             acts.append({"type": "goto", "location": "FarmHouse"})
         acts.append({"type": "sleep"})
         return {"goal": "回家睡觉", "actions": acts}
+    # 冬季（冬/ winter）：地里不能种，直接跳过播种逻辑，交给轮换去挖矿/钓鱼
+    _season_now = str(state.get("season") or "").strip()
+    if _season_now in ("冬", "winter"):
+        return {"goal": "冬季不种地，去挖矿/钓鱼", "actions": []}
     dp = _day_plan or {}
     crop = str(dp.get("crop") or "")
     seed_en = SEED_EN.get(crop, "")
@@ -3642,6 +3654,11 @@ def ensure_near(state, x, y):
 
 
 def execute(plan, state=None, dry=False):
+    try:
+        _acts0 = (plan or {}).get("actions") or []
+        _watch["has_move"] = any(a.get("type") in ("goto", "walk_to") for a in _acts0)
+    except Exception:
+        pass
     actions = (plan.get("actions") or [])[:8]
     if state is not None:
         actions = validate_actions(state, actions)
@@ -3965,7 +3982,8 @@ def main():
             else:
                 _watch["same"] = 0
             _watch["tile"] = _ptk
-            if _watch.get("same", 0) >= 3 and str(state.get("location") or "") == "Farm":
+            if (_watch.get("same", 0) >= 5 and _watch.get("has_move")
+                    and str(state.get("location") or "") == "Farm"):
                 log("  位置卡住 3 轮，回农舍再出来重置")
                 send_order({"actionType": "warp_house"})
                 time.sleep(3)
