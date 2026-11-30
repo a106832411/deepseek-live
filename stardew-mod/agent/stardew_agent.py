@@ -3739,6 +3739,20 @@ def execute(plan, state=None, dry=False):
 
 
 
+# 当季常见、皮埃尔有货的替代种子（主种子买不到时按顺序试）
+_SEED_FALLBACK = [
+    ("Pumpkin Seeds", "南瓜"),
+    ("Bok Choy Seeds", "小白菜"),
+    ("Yam Seeds", "山药"),
+    ("Amaranth Seeds", "苋菜"),
+    ("Wheat Seeds", "小麦"),
+    ("Artichoke Seeds", "洋蓟"),
+    ("Corn Seeds", "玉米"),
+    ("Eggplant Seeds", "茄子"),
+    ("Cranberry Seeds", "蔓越莓"),
+]
+
+
 def ensure_seeds(state, crop, count):
     """开播前备货：没种子就自动去商店买（进不去店就远程开商店兜底）。"""
     if not crop:
@@ -3788,8 +3802,29 @@ def ensure_seeds(state, crop, count):
     time.sleep(1.0)
     inv = summarize(read_state()).get("inventory") or []
     ok = any((crop in str(x)) or (en in str(x)) for x in inv)
-    log(f"  买种子{'成功' if ok else '失败'}：{en}（现有 {got}）")
-    return ok
+    if ok:
+        log(f"  买种子成功：{en}（现有 {got}）")
+        return True
+
+    # 这家店这个季节没卖这个种子 → 换当季有货的（南瓜/小白菜/山药/苋菜/小麦…）
+    log(f"  买不到 {en}，改买当季有货的替代种子")
+    for alt_seed, alt_crop in _SEED_FALLBACK:
+        if alt_seed == seed_name:
+            continue
+        send_order({"actionType": "shop_buy", "item": alt_seed, "count": int(count)})
+        got2 = wait_purchase(alt_seed, int(count), log_fn=log)
+        send_order({"actionType": "close_menu"})
+        time.sleep(0.8)
+        if got2 > 0:
+            try:
+                _day_plan["crop"] = alt_crop
+                _day_plan["seed"] = alt_seed
+                log(f"  改用 {alt_crop}（{alt_seed}，现有 {got2}）")
+            except Exception:
+                pass
+            return True
+    log("  所有替代种子都买不到")
+    return False
 
 def main():
     ap = argparse.ArgumentParser()
