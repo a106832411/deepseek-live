@@ -733,6 +733,58 @@ namespace WhalePlayer
                     }
                     catch (Exception ex) { this.Monitor.Log($"enter_warp 失败：{ex.Message}", LogLevel.Warn); }
                     break;
+                case "sell_chests":
+                    try
+                    {
+                        var farm2 = Game1.getFarm();
+                        var bin2 = farm2?.getShippingBin(Game1.player);
+                        if (bin2 == null) { this.Monitor.Log("sell_chests: 没有出货箱", LogLevel.Warn); break; }
+                        var sellCats = new HashSet<int> { -75, -79, -80, -4, -2, -5, -6, -26 };
+                        int movedN = 0; long value = 0;
+                        foreach (var kv in this.AllChests(farm2))
+                        {
+                            var ch2 = kv.Value; if (ch2 == null) continue;
+                            for (int i = ch2.Items.Count - 1; i >= 0; i--)
+                            {
+                                var it2 = ch2.Items[i];
+                                if (it2 == null || !(it2 is StardewValley.Object ob2)) continue;
+                                if (!sellCats.Contains(ob2.Category)) continue;
+                                try { value += ob2.sellToStorePrice() * ob2.Stack; } catch { }
+                                bin2.AddRange(new List<Item> { it2 });
+                                ch2.Items[i] = null;
+                                movedN += it2.Stack;
+                            }
+                        }
+                        this.Monitor.Log($"sell_chests: 从箱子送进出货箱 {movedN} 件（估值 {value}g，明早结算）", LogLevel.Alert);
+                    }
+                    catch (Exception ex) { this.Monitor.Log($"sell_chests 失败：{ex.Message}", LogLevel.Warn); }
+                    break;
+                case "chests":
+                    try
+                    {
+                        foreach (var locName in new[] { "Farm", "FarmHouse" })
+                        {
+                            var lc = Game1.getLocationFromName(locName);
+                            if (lc == null) continue;
+                            foreach (var kv in this.AllChests(lc))
+                            {
+                                var ch = kv.Value;
+                                if (ch == null) continue;
+                                string role = ch.modData.TryGetValue("whale.role", out var rr) ? rr : "-";
+                                var parts = new List<string>();
+                                long total = 0;
+                                foreach (var it in ch.Items)
+                                {
+                                    if (it == null) continue;
+                                    total += it.Stack;
+                                    if (parts.Count < 45) parts.Add($"{it.Name}x{it.Stack}");
+                                }
+                                this.Monitor.Log($"CHEST {locName}({kv.Key.X},{kv.Key.Y}) role={role} 共{total}件: {string.Join("、", parts)}", LogLevel.Alert);
+                            }
+                        }
+                    }
+                    catch (Exception ex) { this.Monitor.Log($"chests 失败：{ex.Message}", LogLevel.Warn); }
+                    break;
                 case "mine_floor":
                     try
                     {
@@ -3013,6 +3065,8 @@ namespace WhalePlayer
         }
         private void StashAll(JObject jo = null)
         {
+            // 先出货再归箱：否则鱼/作物会被塞进箱子，永远卖不掉（箱子里堆了 8000+ 条鱼）
+            try { this.Ship(); } catch { }
             var keepNames = new List<string>();
             try { if (jo != null && jo["keep"] is JArray ka) foreach (var x in ka) keepNames.Add((string)x); } catch { }
             var loc = Game1.getFarm();
