@@ -26,6 +26,15 @@ public class SupW {
  [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
  public delegate bool EP(IntPtr h, IntPtr l);
  [DllImport("user32.dll")] public static extern bool EnumWindows(EP cb, IntPtr l);
+ [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+ [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+ public struct RECT { public int Left, Top, Right, Bottom; }
+ public static string Pin(uint pid) {
+   var h = Find(pid); if (h == IntPtr.Zero) return "no-window";
+   RECT r; GetWindowRect(h, out r);
+   SetWindowPos(h, IntPtr.Zero, 0, 0, r.Right - r.Left, r.Bottom - r.Top, 0x44);
+   return "pinned";
+ }
  public static IntPtr Find(uint pid){ IntPtr f=IntPtr.Zero; EnumWindows((h,l)=>{ uint p; GetWindowThreadProcessId(h,out p); if(p==pid){ var sb=new StringBuilder(256); GetWindowText(h,sb,256); if(sb.ToString().Contains("Stardew")){ f=h; return false; } } return true; }, IntPtr.Zero); return f; }
 }
 '@
@@ -37,6 +46,8 @@ function StartGame {
         -RedirectStandardOutput 'D:\live\logs\smapi-overnight.out.log' `
         -RedirectStandardError 'D:\live\logs\smapi-overnight.err.log'
     Start-Sleep -Seconds 45
+    $pr = Get-Process StardewModdingAPI -ErrorAction SilentlyContinue
+    if ($pr) { [void][SupW]::Pin([uint32]$pr[0].Id); Log '窗口固定到左上角 (0,0)' }
 }
 
 function StartAgent {
@@ -75,6 +86,8 @@ while ($true) {
         }
         if (-not (AgentAlive)) { StartAgent }
 
+        $gp = Get-Process StardewModdingAPI -ErrorAction SilentlyContinue
+        if ($gp) { [void][SupW]::Pin([uint32]$gp[0].Id) }
         $age = ((Get-Date) - (Get-Item $state).LastWriteTime).TotalSeconds
         if ($age -gt $StaleSec) {
             $proc = Get-Process StardewModdingAPI -ErrorAction SilentlyContinue
@@ -86,8 +99,12 @@ while ($true) {
         }
 
         # 游戏内时间长时间不动 → 重启游戏（会自动读档）
-        $d = Get-Content $state -Raw -Encoding UTF8 | ConvertFrom-Json
-        $t = "$($d.season)-$($d.day)-$($d.time)"
+        $t = $null
+        for ($k = 0; $k -lt 3; $k++) {
+            try { $d = Get-Content $state -Raw -Encoding UTF8 | ConvertFrom-Json; $t = "$($d.season)-$($d.day)-$($d.time)"; break }
+            catch { Start-Sleep -Milliseconds 400 }
+        }
+        if (-not $t) { Start-Sleep -Seconds $CheckSec; continue }
         if ($t -eq $lastTime) { $frozenChecks++ } else { $frozenChecks = 0; $lastTime = $t }
         if ($frozenChecks -ge 10) {
             Log ("游戏内时间卡在 {0} 已 20 分钟 → 重启游戏" -f $t)
@@ -97,7 +114,7 @@ while ($true) {
             $frozenChecks = 0
         }
     } catch {
-        Log ("守护异常: " + $_.Exception.Message)
+        Log ("守护异常: " + ($_.Exception.Message -split "`n")[0].Substring(0, [Math]::Min(80, ($_.Exception.Message -split "`n")[0].Length)))
     }
     Start-Sleep -Seconds $CheckSec
 }

@@ -733,6 +733,17 @@ namespace WhalePlayer
                     }
                     catch (Exception ex) { this.Monitor.Log($"enter_warp 失败：{ex.Message}", LogLevel.Warn); }
                     break;
+                case "mine_floor":
+                    try
+                    {
+                        int lv = (int?)jo["level"] ?? 1;
+                        var here = Game1.player.currentLocation?.Name ?? "";
+                        if (here != "Mine") { this.Monitor.Log($"mine_floor: 当前在 {here}，不在矿洞大堂，无法坐电梯", LogLevel.Warn); break; }
+                        Game1.enterMine(lv);
+                        this.Monitor.Log($"mine_floor: 坐电梯到第 {lv} 层", LogLevel.Info);
+                    }
+                    catch (Exception ex) { this.Monitor.Log($"mine_floor 失败：{ex.Message}", LogLevel.Warn); }
+                    break;
                 case "touch_now":
                     try
                     {
