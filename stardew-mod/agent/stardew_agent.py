@@ -2572,7 +2572,12 @@ def _rule_plan(state, goal=None):
             for d in dry[:6]:
                 acts.append({"type": "use_tool", "tool": "wateringcan", "x": d["x"], "y": d["y"]})
         if not acts and have > 0 and tilled:
-            for t in tilled[:6]:
+            # 带架子的作物（葡萄/绿豆/啤酒花）会挡路：隔行种，留出走路通道
+            _trellis = str(crop) in ("葡萄", "绿豆", "啤酒花", "Grape", "Green Bean", "Hops")
+            _slots = [t for t in tilled if (not _trellis) or (int(t["y"]) % 2 == 0)] if _trellis else tilled
+            if _trellis:
+                log(f"  {crop} 需要架子：只种偶数行，留出走路通道（{len(_slots)} 格可选）")
+            for t in _slots[:6]:
                 acts.append({"type": "plant", "x": t["x"], "y": t["y"], "seed": seed_en})
         if not acts and have > 0:
             # 没有耕地就先锄地：mod 只导出「有东西」的格子，空地在 tiles 里查不到，
