@@ -2463,6 +2463,21 @@ def make_hints(state):
     return hints[:5]
 
 
+CLEAR_INTERVAL_DAYS = 15   # 农场大清理间隔（用户要求 15 天一次）
+
+
+def _abs_day(s):
+    """赛季第几天 → 一年内的绝对天数（春1=1）。"""
+    seq = {"春": 0, "夏": 1, "秋": 2, "冬": 3,
+           "spring": 0, "summer": 1, "fall": 2, "winter": 3}
+    idx = seq.get(str(s.get("season") or ""), 0)
+    try:
+        day = int(s.get("day") or 1)
+    except Exception:
+        day = 1
+    return idx * 28 + day
+
+
 def _rule_plan(state, goal=None):
     """LLM 不可用时的规则动作计划：出室内→去农场→收菜/浇水/播种/除草/回家睡觉。"""
     loc = str(state.get("location") or "")
@@ -2561,11 +2576,19 @@ def _rule_plan(state, goal=None):
         # 田外的大片枯死作物也顺手清（看着脏，也挡路）
         _dead_out = [t for t in tiles if "枯死" in str(t.get("obj"))]
         _clear = _blocked + [t for t in _dead_out if t not in _blocked]
-        if _clear:
+        # 用户要求：农场大清理 15 天一次，别天天清
+        _absd = _abs_day(state)
+        _last_clear = _watch.get("clear_day")
+        _do_clear = (_last_clear is None) or (_absd - int(_last_clear) >= CLEAR_INTERVAL_DAYS)
+        if _clear and _do_clear:
             _clear.sort(key=_dist)
             for t in _clear[:6]:
                 acts.append({"type": "use_tool", "tool": _TOOLMAP.get(str(t.get("obj")), "scythe"),
                              "x": t["x"], "y": t["y"]})
+            _watch["clear_day"] = _absd
+            log(f"  农场清理（每 {CLEAR_INTERVAL_DAYS} 天一次）：{len(_clear)} 处杂物")
+        elif _clear:
+            log(f"  杂物 {len(_clear)} 处，但还没到清理日（上次第 {_last_clear} 天，间隔 {CLEAR_INTERVAL_DAYS} 天）")
         inv0 = [str(x) for x in (state.get("inventory") or [])]
         has_can = any(("Watering" in x) or ("喷壶" in x) for x in inv0)
         if not acts and dry and has_can:
@@ -3861,7 +3884,9 @@ def main():
         import json as _pj0
         _ps0 = _pj0.load(open(r"D:\live\logs\.play_state.json", encoding="utf-8-sig"))
         _watch["burst"] = int(_ps0.get("burst") or 0)
-        log(f"  轮换计数恢复：burst={_watch['burst']}")
+        if _ps0.get("clear_day") is not None:
+            _watch["clear_day"] = int(_ps0["clear_day"])
+        log(f"  轮换计数恢复：burst={_watch['burst']}，上次清理第 {_watch.get('clear_day')} 天")
     except Exception:
         pass
     rounds = 1 if (args.once or args.dry) else (args.rounds if args.loop else 1)
@@ -3982,7 +4007,8 @@ def main():
                 _watch["burst"] = _burst + 1
                 try:
                     import json as _pj
-                    _pj.dump({"burst": _watch["burst"], "day": state.get("day")},
+                    _pj.dump({"burst": _watch["burst"], "day": state.get("day"),
+                              "clear_day": _watch.get("clear_day")},
                              open(r"D:\live\logs\.play_state.json", "w", encoding="utf-8"))
                 except Exception:
                     pass
